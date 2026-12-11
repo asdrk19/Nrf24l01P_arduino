@@ -10,6 +10,7 @@ Joystick'li bir kumandadan nRF24L01+ modülleriyle kablosuz kontrol. Proje iki a
 |---|---|---|
 | v1.0 | `v1-komut-modu/` | Butonlarla komut kaydedip sonra oynatan ilk sürüm |
 | v2.0 | `test/`, `joystick/` | Sürekli durum gönderen, failsafe'li ve kendini toparlayan bağlantı + joystick |
+| v2.1 | `buzzer/` | Alıcıda eşik kontrolü: X belirli bir değeri geçince buzzer çalar |
 
 Her sürüm GitHub'da etiketli (tag). Eski bir sürümün o anki halini görmek için sayfanın üstündeki **Tags** bölümüne bakabilirsiniz.
 
@@ -36,6 +37,7 @@ v1'de bağlantı çok nadiren geliyordu. v2'de sebepleri tek tek bulundu:
 - 2 × Arduino Uno
 - 2 × nRF24L01+ (antenli PA+LNA sürüm) + AMS1117'li nRF24 adaptör kartı
 - 1 × Joystick modülü (KY-023 tipi)
+- 1 × Buzzer (aktif veya pasif)
 
 ## Bağlantı
 
@@ -61,6 +63,19 @@ v1'de bağlantı çok nadiren geliyordu. v2'de sebepleri tek tek bulundu:
 | VRy | A1 |
 | SW | D2 |
 
+**Buzzer → alıcı Arduino** (v2.1)
+
+| Buzzer | Arduino |
+|---|---|
+| + | A0 |
+| − | GND |
+
+Kodun başındaki `AKTIF_BUZZER` ayarı aktif buzzer için `true`, pasif buzzer için `false` olmalı.
+
+## v2.1: Eşikli buzzer
+
+Alıcı, gelen X değeri **%50'yi geçince** buzzer'ı çalıştırır, **%45'in altına inince** susturur. İki ayrı eşik (histerezis), joystick eşik civarındayken buzzer'ın sürekli açılıp kapanmasını önler. Bağlantı koparsa failsafe X'i sıfırladığı için buzzer da kendiliğinden susar. Verici kodu v2.0 ile aynıdır.
+
 ## Kurulum
 
 1. Arduino IDE → Library Manager → **RF24** (TMRh20) kütüphanesini kurun.
@@ -78,6 +93,8 @@ v1'de bağlantı çok nadiren geliyordu. v2'de sebepleri tek tek bulundu:
 └── joystick/
     ├── verici_joystick/  Joystick → -100..+100 değer, kendini toparlayan bağlantı
     └── alici_joystick/   Failsafe + sağlık kontrolü + Serial Plotter çıktısı
+└── buzzer/
+    └── alici_buzzer/     v2.1: X eşiği geçince buzzer (histerezisli)
 ```
 
 ## Test sonuçları
@@ -86,6 +103,7 @@ v1'de bağlantı çok nadiren geliyordu. v2'de sebepleri tek tek bulundu:
 |---|---|
 | Masa testi (`PA_MIN`, 250 kbps, ~1-2 m) | Saniyede ~48 paket, %100 ACK, 0 kayıp |
 | Uzun süreli çalışma | Bağlantı kesintisiz; kopma olduğunda reset gerekmeden kendini toparlıyor |
+| Verici powerbank ile, ev içinde en uzak nokta | Bağlantı stabil, buzzer eşikte doğru tepki veriyor |
 
 ## Hata ayıklama notları
 
@@ -100,6 +118,7 @@ Geliştirme sırasında karşılaşılan ve çözülen sorunlar:
 
 - [ ] Kanal taraması ile en sessiz kanalı seçmek
 - [ ] Araçta motor kontrolü (L298N, tank sürüşü)
+- [x] Eşik değerine göre buzzer (v2.1)
 - [ ] Bağlantı durumu için LED ve buzzer göstergeleri
 - [ ] Telefon uygulamasından USB ile kontrol
 - [ ] Uzun menzil için LoRa'ya geçiş
