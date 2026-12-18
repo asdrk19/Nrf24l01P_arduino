@@ -1,6 +1,6 @@
 # nRF24L01+ ile Arduino RC Kumanda
 
-Joystick'li bir kumandadan nRF24L01+ modülleriyle kablosuz kontrol. Proje iki aşamadan oluşuyor: bağlantısı kararsız olan ilk deneme (**v1**) ve sorunların tek tek bulunup çözüldüğü yeniden yazım (**v2**).
+Joystick'li bir kumandadan nRF24L01+ modülleriyle kablosuz kontrol edilen RC araç. Proje adım adım ilerliyor: bağlantısı kararsız olan ilk deneme (**v1**), sorunların tek tek bulunup çözüldüğü yeniden yazım (**v2**) ve failsafe'li, sürülebilir motorlu araç (**v3**).
 
 ![RC araç ve kumanda (v1)](v1-komut-modu/rc_kumanda_arac.jpg)
 
@@ -11,6 +11,7 @@ Joystick'li bir kumandadan nRF24L01+ modülleriyle kablosuz kontrol. Proje iki a
 | v1.0 | `v1-komut-modu/` | Butonlarla komut kaydedip sonra oynatan ilk sürüm |
 | v2.0 | `test/`, `joystick/` | Sürekli durum gönderen, failsafe'li ve kendini toparlayan bağlantı + joystick |
 | v2.1 | `buzzer/` | Alıcıda eşik kontrolü: X belirli bir değeri geçince buzzer çalar |
+| v3.0 | `arac/` | Motorlu araç: joystick ile sürüş, hız limiti, rampa, kilit, korna |
 
 Her sürüm GitHub'da etiketli (tag). Eski bir sürümün o anki halini görmek için sayfanın üstündeki **Tags** bölümüne bakabilirsiniz.
 
@@ -38,6 +39,10 @@ v1'de bağlantı çok nadiren geliyordu. v2'de sebepleri tek tek bulundu:
 - 2 × nRF24L01+ (antenli PA+LNA sürüm) + AMS1117'li nRF24 adaptör kartı
 - 1 × Joystick modülü (KY-023 tipi)
 - 1 × Buzzer (aktif veya pasif)
+- 1 × L298N motor sürücü (v3)
+- 2 × redüktörlü DC motor (sarı TT motor) (v3)
+- 2 × 18650 Li-ion pil, seri bağlı (2S, 7,4 V) + pil yuvası (v3, motorlar için)
+- 1 × powerbank (v3, aracın Arduino'su için)
 
 ## Bağlantı
 
@@ -76,6 +81,48 @@ Kodun başındaki `AKTIF_BUZZER` ayarı aktif buzzer için `true`, pasif buzzer 
 
 Alıcı, gelen X değeri **%50'yi geçince** buzzer'ı çalıştırır, **%45'in altına inince** susturur. İki ayrı eşik (histerezis), joystick eşik civarındayken buzzer'ın sürekli açılıp kapanmasını önler. Bağlantı koparsa failsafe X'i sıfırladığı için buzzer da kendiliğinden susar. Verici kodu v2.0 ile aynıdır.
 
+## v3.0: Motorlu araç
+
+Alıcı Arduino artık iki motoru sürüyor. Joystick'in Y ekseni ileri/geri, X ekseni sağa/sola dönüş. İkisi karıştırılarak her motorun hızı hesaplanıyor (sol = Y + X, sağ = Y − X); joystick sağa itilince araç yerinde döner, çapraz itilince dönerek ilerler.
+
+Güvenlik ve sürüş özellikleri:
+
+- **Failsafe:** 250 ms boyunca paket gelmezse motorlar **anında** durur, buzzer kesik kesik öter.
+- **Kilit:** Bağlantı (yeniden) kurulduğunda joystick bir kez ortaya gelmeden araç hareket etmez. Joystick itili kalmışken aracın aniden kalkmasını önler.
+- **Rampa:** Hız aniden değil, her 10 ms'de en fazla %6 değişiyor. Kalkışta pilden ani akım çekilmesini ve voltaj düşüşünü azaltıyor.
+- **Hız limiti:** İlk denemeler için azami hız %60 (`HIZ_LIMITI`).
+- **Korna:** Joystick'in düğmesi buzzer'ı çalıştırıyor.
+- **Ayarlanabilir yönler:** `SAG_TERS`, `SOL_TERS`, `JOY_X_TERS`, `JOY_Y_TERS` ile motor ve joystick yönleri koddan düzeltilebiliyor.
+
+Önce `arac/motor_test` ile (telsiz olmadan) her motorun hangi tarafta ve hangi yöne döndüğü kontrol ediliyor, sonra `arac/arac_alici` yükleniyor. Verici kodu v2.0'daki `joystick/verici_joystick` ile aynı.
+
+### Güç düzeni
+
+Motorlar ve elektronik ayrı kaynaklardan besleniyor; motorların yarattığı voltaj düşüşleri ve gürültü nRF24'e ulaşmasın diye:
+
+| Kaynak | Neyi besliyor |
+|---|---|
+| 2S 18650 paket (anahtar üzerinden) | L298N → motorlar |
+| Powerbank (USB) | Arduino + nRF24 + buzzer |
+
+İki dünyanın tek ortak noktası GND: L298N'in GND'si Arduino'nun GND'sine bağlı. L298N'in 5V jumper'ı takılı kalıyor (kartın kendi regülatörü çalışıyor), `+5V` terminaline dışarıdan güç verilmiyor.
+
+### L298N bağlantısı
+
+| Pil paketi / Arduino | L298N |
+|---|---|
+| Pil + (anahtar üzerinden) | +12V |
+| Pil − | GND |
+| Arduino GND | GND (aynı vida) |
+| Arduino D6 | ENA (sağ motor hızı, PWM) |
+| Arduino D8 | IN1 (sağ motor yönü) |
+| Arduino D7 | IN2 (sağ motor yönü) |
+| Arduino D5 | ENB (sol motor hızı, PWM) |
+| Arduino D4 | IN3 (sol motor yönü) |
+| Arduino D3 | IN4 (sol motor yönü) |
+
+ENA ve ENB üzerindeki jumper'lar çıkarılmış olmalı. Sağ motor OUT1–OUT2'ye, sol motor OUT3–OUT4'e bağlı. Sağ motor ters döndüğü için kodda IN1 ve IN2 pinleri yer değiştirildi (D8/D7).
+
 ## Kurulum
 
 1. Arduino IDE → Library Manager → **RF24** (TMRh20) kütüphanesini kurun.
@@ -90,11 +137,14 @@ Alıcı, gelen X değeri **%50'yi geçince** buzzer'ı çalıştırır, **%45'in
 ├── test/
 │   ├── verici_test/      Saf bağlantı testi: saniyede ~50 paket, ACK oranı
 │   └── alici_test/       Alınan / kaybolan paket sayısı
-└── joystick/
-    ├── verici_joystick/  Joystick → -100..+100 değer, kendini toparlayan bağlantı
-    └── alici_joystick/   Failsafe + sağlık kontrolü + Serial Plotter çıktısı
-└── buzzer/
-    └── alici_buzzer/     v2.1: X eşiği geçince buzzer (histerezisli)
+├── joystick/
+│   ├── verici_joystick/  Joystick → -100..+100 değer, kendini toparlayan bağlantı
+│   └── alici_joystick/   Failsafe + sağlık kontrolü + Serial Plotter çıktısı
+├── buzzer/
+│   └── alici_buzzer/     v2.1: X eşiği geçince buzzer (histerezisli)
+└── arac/
+    ├── motor_test/       v3.0: Motorları telsizsiz, sırayla döndürür
+    └── arac_alici/       v3.0: Motorlu araç (failsafe, kilit, rampa, korna)
 ```
 
 ## Test sonuçları
@@ -104,6 +154,7 @@ Alıcı, gelen X değeri **%50'yi geçince** buzzer'ı çalıştırır, **%45'in
 | Masa testi (`PA_MIN`, 250 kbps, ~1-2 m) | Saniyede ~48 paket, %100 ACK, 0 kayıp |
 | Uzun süreli çalışma | Bağlantı kesintisiz; kopma olduğunda reset gerekmeden kendini toparlıyor |
 | Verici powerbank ile, ev içinde en uzak nokta | Bağlantı stabil, buzzer eşikte doğru tepki veriyor |
+| Motor testi ve sürüş (v3.0) | Önce tekerlekler havada, sonra yerde; sürüş, failsafe ve kilit beklendiği gibi çalışıyor |
 
 ## Hata ayıklama notları
 
@@ -113,11 +164,13 @@ Geliştirme sırasında karşılaşılan ve çözülen sorunlar:
 - **"can't set com-state" yükleme hatası:** CH340 çipli klon kartlarda sürücünün yeni sürümünden kaynaklanan bilinen bir sorun. Sürücüyü eski sürüme döndürmek çözüyor.
 - **Yükleme sonrası tuhaf değerler:** Yeni koddan sonra iki tarafı da resetlemek gerekiyor.
 - **Kanal tarayıcıda "Carrier Wave" moduna geçme:** Serial Monitor'ün satır sonu ayarı "No Line Ending" olmalı.
+- **Pil paketinden güç gelmemesi (v3):** Pillerin uçlarındaki bant yapışkanı temas sorunu yapıyordu; uçlar alkolle ve silgiyle temizlendi. Seri pil yuvalarında pillerin ters yönlerde takılması gerektiği de unutulmamalı.
+- **Bir motorun ters dönmesi (v3):** Motor testinde fark edildi; kodda o motorun IN1/IN2 pinleri yer değiştirildi.
 
 ## Sonraki adımlar
 
 - [ ] Kanal taraması ile en sessiz kanalı seçmek
-- [ ] Araçta motor kontrolü (L298N, tank sürüşü)
+- [x] Araçta motor kontrolü (L298N, v3.0)
 - [x] Eşik değerine göre buzzer (v2.1)
 - [ ] Bağlantı durumu için LED ve buzzer göstergeleri
 - [ ] Telefon uygulamasından USB ile kontrol
