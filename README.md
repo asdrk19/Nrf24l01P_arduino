@@ -12,6 +12,7 @@ Joystick'li bir kumandadan nRF24L01+ modülleriyle kablosuz kontrol edilen RC ar
 | v2.0 | `test/`, `joystick/` | Sürekli durum gönderen, failsafe'li ve kendini toparlayan bağlantı + joystick |
 | v2.1 | `buzzer/` | Alıcıda eşik kontrolü: X belirli bir değeri geçince buzzer çalar |
 | v3.0 | `arac/` | Motorlu araç: joystick ile sürüş, hız limiti, rampa, kilit, korna |
+| v3.1 | `kamera/` | ESP32-CAM ile araçtan bilgisayara canlı görüntü (Wi-Fi) |
 
 Her sürüm GitHub'da etiketli (tag). Eski bir sürümün o anki halini görmek için sayfanın üstündeki **Tags** bölümüne bakabilirsiniz.
 
@@ -43,6 +44,7 @@ v1'de bağlantı çok nadiren geliyordu. v2'de sebepleri tek tek bulundu:
 - 2 × redüktörlü DC motor (sarı TT motor) (v3)
 - 2 × 18650 Li-ion pil, seri bağlı (2S, 7,4 V) + pil yuvası (v3, motorlar için)
 - 1 × powerbank (v3, aracın Arduino'su için)
+- 1 × ESP32-CAM (AI-Thinker) (v3.1)
 
 ## Bağlantı
 
@@ -123,6 +125,24 @@ Motorlar ve elektronik ayrı kaynaklardan besleniyor; motorların yarattığı v
 
 ENA ve ENB üzerindeki jumper'lar çıkarılmış olmalı. Sağ motor OUT1–OUT2'ye, sol motor OUT3–OUT4'e bağlı. Sağ motor ters döndüğü için kodda IN1 ve IN2 pinleri yer değiştirildi (D8/D7).
 
+## v3.1: Canlı görüntü (ESP32-CAM)
+
+Araca bir ESP32-CAM eklendi. ESP32-CAM Arduino'ya bağlı değil; kendi Wi-Fi'siyle görüntüyü bilgisayara gönderiyor. Araç yine nRF24 kumandasıyla sürülüyor, böylece görüntü takılsa bile kontrol kesilmiyor.
+
+```
+Kumanda ──nRF24──> Arduino ──> motorlar
+ESP32-CAM ──Wi-Fi──> bilgisayar (tarayıcı)
+```
+
+- Kod: ESP32 Arduino paketiyle gelen hazır **CameraWebServer** örneği, üç değişiklikle (kamera modeli, görüntü formatı, Wi-Fi bilgileri). Adım adım anlatım: [`kamera/ESP32-CAM_KURULUM.md`](kamera/ESP32-CAM_KURULUM.md)
+- Tam ekran izleme: `kamera/arac_kamera.html` (tarayıcıda açıp F11)
+- **Besleme:** ESP32-CAM, L298N'in `+5V` çıkışından (motor pilinden) besleniyor; GND'si de L298N'e bağlı. Wi-Fi'nin ani akım çekişleri böylece Arduino'nun ve nRF24'ün hattına ulaşmıyor.
+
+| L298N | ESP32-CAM |
+|---|---|
+| +5V | 5V |
+| GND | GND |
+
 ## Kurulum
 
 1. Arduino IDE → Library Manager → **RF24** (TMRh20) kütüphanesini kurun.
@@ -142,9 +162,12 @@ ENA ve ENB üzerindeki jumper'lar çıkarılmış olmalı. Sağ motor OUT1–OUT
 │   └── alici_joystick/   Failsafe + sağlık kontrolü + Serial Plotter çıktısı
 ├── buzzer/
 │   └── alici_buzzer/     v2.1: X eşiği geçince buzzer (histerezisli)
-└── arac/
-    ├── motor_test/       v3.0: Motorları telsizsiz, sırayla döndürür
-    └── arac_alici/       v3.0: Motorlu araç (failsafe, kilit, rampa, korna)
+├── arac/
+│   ├── motor_test/       v3.0: Motorları telsizsiz, sırayla döndürür
+│   └── arac_alici/       v3.0: Motorlu araç (failsafe, kilit, rampa, korna)
+└── kamera/
+    ├── ESP32-CAM_KURULUM.md  v3.1: ESP32-CAM adım adım kurulum
+    └── arac_kamera.html      v3.1: Tam ekran görüntü sayfası
 ```
 
 ## Test sonuçları
@@ -155,6 +178,7 @@ ENA ve ENB üzerindeki jumper'lar çıkarılmış olmalı. Sağ motor OUT1–OUT
 | Uzun süreli çalışma | Bağlantı kesintisiz; kopma olduğunda reset gerekmeden kendini toparlıyor |
 | Verici powerbank ile, ev içinde en uzak nokta | Bağlantı stabil, buzzer eşikte doğru tepki veriyor |
 | Motor testi ve sürüş (v3.0) | Önce tekerlekler havada, sonra yerde; sürüş, failsafe ve kilit beklendiği gibi çalışıyor |
+| Canlı görüntülü sürüş (v3.1) | Görüntü Wi-Fi ile geliyor, araç görüntüye bakarak sürülebiliyor. Kamera JPEG desteklemediği için görüntü 240×240 ve takılmalı |
 
 ## Hata ayıklama notları
 
@@ -166,12 +190,18 @@ Geliştirme sırasında karşılaşılan ve çözülen sorunlar:
 - **Kanal tarayıcıda "Carrier Wave" moduna geçme:** Serial Monitor'ün satır sonu ayarı "No Line Ending" olmalı.
 - **Pil paketinden güç gelmemesi (v3):** Pillerin uçlarındaki bant yapışkanı temas sorunu yapıyordu; uçlar alkolle ve silgiyle temizlendi. Seri pil yuvalarında pillerin ters yönlerde takılması gerektiği de unutulmamalı.
 - **Bir motorun ters dönmesi (v3):** Motor testinde fark edildi; kodda o motorun IN1/IN2 pinleri yer değiştirildi.
+- **ESP32-CAM `Camera init failed with error 0x106` (v3.1):** Kamera JPEG formatını desteklemiyordu. Kamera modelini AI_THINKER yapmak tek başına yetmedi; `pixel_format` da RGB565'e çevrildi. Ayrıntılar `kamera/ESP32-CAM_KURULUM.md`'de.
+- **ESP32-CAM'e kod yükleme (v3.1):** Kartta USB girişi olmadığı için Arduino Uno, RESET pini GND'ye bağlanarak USB aracı olarak kullanıldı.
 
 ## Sonraki adımlar
 
 - [ ] Kanal taraması ile en sessiz kanalı seçmek
 - [x] Araçta motor kontrolü (L298N, v3.0)
 - [x] Eşik değerine göre buzzer (v2.1)
+- [x] Araçtan canlı görüntü (ESP32-CAM, v3.1)
+- [ ] Daha akıcı görüntü: OV2640 kamera ya da Raspberry Pi Zero + kamera
+- [ ] Aracın elektroniği için powerbank yerine 18650 + yükseltici
+- [ ] L298N yerine TB6612FNG (daha az voltaj kaybı)
 - [ ] Bağlantı durumu için LED ve buzzer göstergeleri
 - [ ] Telefon uygulamasından USB ile kontrol
 - [ ] Uzun menzil için LoRa'ya geçiş
